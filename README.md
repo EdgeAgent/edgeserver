@@ -5,7 +5,7 @@
 [![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/status-design%20complete%20%C2%B7%20install%20pending-orange.svg)](#status)
 [![Hardware](https://img.shields.io/badge/hardware-Acer%20XC--830%20%C2%B7%208%20GB%20RAM-blue.svg)](#the-machine)
-[![RAM budget](https://img.shields.io/badge/RAM%20budget-4.2%20GB%20steady%20%C2%B7%206.4%20GB%20peak-green.svg)](#ram-budget--proof-it-fits)
+[![RAM budget](https://img.shields.io/badge/RAM%20budget-4.4%20GB%20steady%20%C2%B7%206.6%20GB%20peak-green.svg)](#ram-budget--proof-it-fits)
 [![Sections](https://img.shields.io/badge/sections-12%20panes-blue.svg)](#the-12-sections--nothing-forgotten)
 [![Inference](https://img.shields.io/badge/inference-all%20models%20%C2%B7%20frontier%20%2B%20free-brightgreen.svg)](#architecture)
 
@@ -64,7 +64,7 @@ flowchart TB
     NITRO["Nitro — ComfyUI + Kokoro (GPU work)"] -.->|"called over the network, not hosted"| LLM
 ```
 
-Nothing already running gets replaced: n8n and Hermes Agent are already Edge Agency's; OmniRoute stays upstream of the gateway; ComfyUI and Kokoro stay on the Nitro and are *called* over the network; Majordomo, Robot Orchestra and Jarvis point at the hub's gateway and memory instead of each wiring their own providers.
+Nothing already running gets replaced: n8n and Hermes Agent are already Edge Agency's; OmniRoute — Kevin's router — runs as a hub service behind the gateway (moved on-hub 2026-12-02 at his direction); ComfyUI and Kokoro stay on the Nitro and are *called* over the network; Majordomo, Robot Orchestra and Jarvis point at the hub's gateway and memory instead of each wiring their own providers.
 
 ## The stack
 
@@ -74,6 +74,7 @@ Nothing already running gets replaced: n8n and Hermes Agent are already Edge Age
 | Front door | **Homepage** | One plain page linking every service |
 | Chat UI | **Open WebUI `:slim`** | Chat against any OpenAI-compatible endpoint; tools, RAG, voice (~300 MB idle as slim vs ~900 MB full) |
 | Model gateway | **LiteLLM** | One local OpenAI-compatible endpoint in front of every provider — frontier direct (Claude, GPT, Gemini, Ergo), OpenRouter's full catalogue, NVIDIA free tier; fallbacks in one config |
+| Smart router | **OmniRoute** | Kevin's existing model router as a hub service behind LiteLLM — per-model routing, free-model rotation and failover across the providers it manages (added 2026-12-02 at Kevin's direction) |
 | Workflows | **n8n** | Already the house workflow engine — the hub gives it a permanent home |
 | Agent runtime | **Hermes Agent** + light Python agent services | The resident agent; frameworks (LangGraph / Pydantic AI class) are libraries, ~0 idle cost |
 | Private search | **SearXNG** (+ Valkey cache) | Self-hosted metasearch; Open WebUI and n8n plug in natively |
@@ -100,8 +101,8 @@ Docker memory caps are set at the budgeted numbers in [`docker-compose.yml`](doc
 | n8n | 650 MB | | Glances | 90 MB |
 | PostgreSQL | 150 MB | | `edge` service | 150 MB |
 
-- **Steady state: ≈ 4.2 GB of 8 GB**
-- **Peak** (tiny 3B model loaded in Ollama): **≈ 6.4 GB — ~1.6 GB headroom**
+- **Steady state: ≈ 4.4 GB of 8 GB** (incl. the OmniRoute router, capped at 200 MB)
+- **Peak** (tiny 3B model loaded in Ollama): **≈ 6.6 GB — ~1.4 GB headroom**
 - Safety valves: per-container caps, short Ollama `keep_alive` so the model unloads after a few idle minutes, 2 GB swap file as spike insurance
 
 ## The 12 sections — nothing forgotten

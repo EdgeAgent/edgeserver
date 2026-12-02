@@ -70,6 +70,19 @@ model_list:
       aws_region_name: os.environ/AWS_REGION
 
   # ============================================================
+  # OMNIROUTE — Kevin's router, running as a hub service
+  # (added 2026-12-02 at Kevin's direction). Smart-routing layer:
+  # per-model routing, free-model rotation and failover across the
+  # providers it manages. PORT: set to match Kevin's OmniRoute
+  # deployment at install time.
+  # ============================================================
+  - model_name: omniroute-auto
+    litellm_params:
+      model: openai/auto
+      api_base: http://omniroute:8080/v1
+      api_key: os.environ/OMNIROUTE_API_KEY
+
+  # ============================================================
   # OPENROUTER — one key, the whole catalogue (paid + free).
   # `openrouter-auto` lets OpenRouter pick; add any catalogue model
   # the same way when a job needs a specific one.
@@ -122,9 +135,10 @@ router_settings:
     - gpt-flagship: ["claude-sonnet", "gemini-pro", "ergo", "kimi-k3.1-pro", "local-tiny"]
     - gemini-pro: ["claude-sonnet", "gpt-flagship", "ergo", "kimi-k3.1-pro", "local-tiny"]
     - ergo: ["kimi-k3.1-pro", "claude-sonnet", "local-tiny"]
-    - kimi-k3.1-pro: ["nemotron-3-ultra", "openrouter-free", "local-tiny"]
-    - nemotron-3-ultra: ["openrouter-free", "local-tiny"]
-    - openrouter-auto: ["openrouter-free", "local-tiny"]
+    - kimi-k3.1-pro: ["nemotron-3-ultra", "omniroute-auto", "openrouter-free", "local-tiny"]
+    - nemotron-3-ultra: ["omniroute-auto", "openrouter-free", "local-tiny"]
+    - omniroute-auto: ["openrouter-auto", "openrouter-free", "local-tiny"]
+    - openrouter-auto: ["omniroute-auto", "openrouter-free", "local-tiny"]
     - openrouter-free: ["local-tiny"]
   num_retries: 2
   timeout: 120

@@ -2,7 +2,7 @@
 #
 # Design rules (from docs/stack-research-2026-12-02.md, §5/§13):
 #   - Every service carries a memory cap set at its budgeted number, so nothing can eat the machine.
-#   - Steady state ≈ 4.2 GB · peak (tiny Ollama model loaded) ≈ 6.4 GB · ~1.6 GB headroom.
+#   - Steady state ≈ 4.4 GB · peak (tiny Ollama model loaded) ≈ 6.6 GB · ~1.4 GB headroom.
 #   - Only Caddy is exposed. Everything else lives on the private `hub` network.
 #   - Services are grouped by build phase via profiles:
 #       phase1  proxy + front door + gateway + chat        (docker compose --profile phase1 up -d)
@@ -49,10 +49,38 @@ services:
     mem_limit: 450m           # budget: 450 MB
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
       NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OMNIROUTE_API_KEY: ${OMNIROUTE_API_KEY:-}
     volumes:
       - ./config/litellm_config.yaml:/app/config.yaml:ro
+    networks: [hub]
+
+  # OmniRoute — Kevin's existing model router, now a hub service
+  # (added 2026-12-02 at Kevin's direction: "add something like OmniRoute").
+  # It sits between LiteLLM and the provider APIs as the smart-routing
+  # layer — per-model routing, free-model rotation and failover across
+  # the providers it manages — the same role it already plays upstream
+  # for the Hermes/OpenRouter stack. LiteLLM stays the hub's single
+  # front door; OmniRoute is one of the upstreams behind it.
+  # IMAGE: placeholder — point this at the OmniRoute deployment/image
+  # Kevin already runs at install time; do not substitute a lookalike.
+  omniroute:
+    image: ${OMNIROUTE_IMAGE:-omniroute:local}
+    container_name: edgeserver-omniroute
+    profiles: ["phase1", "phase2", "phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 200m           # budget: 200 MB (router only — no inference)
+    environment:
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      OMNIROUTE_API_KEY: ${OMNIROUTE_API_KEY:-}
     networks: [hub]
 
   open-webui:
