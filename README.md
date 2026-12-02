@@ -84,6 +84,7 @@ Nothing already running gets replaced: n8n and Hermes Agent are already Edge Age
 | Distribution bus | **NATS** | Single Go binary (~20–40 MB); satellite registration, heartbeats, jobs, event streams |
 | Host telemetry | **Glances** (API mode) | Host CPU/RAM/disk for the System pane |
 | Mission control | **`edge` service + CLI + pane dashboard** | The one bespoke piece — see [the 12 sections](#the-12-sections--nothing-forgotten) |
+| Security testing (toolkit) | **Open Suite** | Burp-style intercepting proxy + OWASP ZAP scanner for authorized web-app testing; a desktop AppImage in [`tools/`](tools/open-suite/), not a container service (added 2026-12-02 at Kevin's direction) |
 
 Why not a one-command bundle (ODS and friends)? They are GPU-first: their reason to exist is local inference, which is dead weight on this CPU. This stack composes the same blueprint from the mature upstream projects, in cloud-API mode, sized down. Full candidate-by-candidate comparison: [docs/stack-research-2026-12-02.md](docs/stack-research-2026-12-02.md).
 
