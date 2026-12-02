@@ -1,0 +1,218 @@
+# EDGESERVER hub stack — Acer Aspire XC-830 (Pentium Silver J5040, 8 GB RAM, no GPU, no AVX).
+#
+# Design rules (from docs/stack-research-2026-12-02.md, §5/§13):
+#   - Every service carries a memory cap set at its budgeted number, so nothing can eat the machine.
+#   - Steady state ≈ 4.2 GB · peak (tiny Ollama model loaded) ≈ 6.4 GB · ~1.6 GB headroom.
+#   - Only Caddy is exposed. Everything else lives on the private `hub` network.
+#   - Services are grouped by build phase via profiles:
+#       phase1  proxy + front door + gateway + chat        (docker compose --profile phase1 up -d)
+#       phase2  workflows + memory + search + local model
+#       phase3  satellite bus + telemetry + edge service
+#       phase4  Hermes Agent packaged as a hub service
+#   - NO real keys in this file. Secrets come from `.env` on the host (git-ignored).
+
+services:
+  # ---------------------------------------------------------------- phase 1
+  caddy:
+    image: caddy:2-alpine
+    container_name: edgeserver-caddy
+    profiles: ["phase1", "phase2", "phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 60m            # budget: 60 MB
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./config/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./edge/dashboard:/srv/dashboard:ro   # static 12-pane dashboard (phase 3+)
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [hub]
+
+  homepage:
+    image: ghcr.io/gethomepage/homepage:latest
+    container_name: edgeserver-homepage
+    profiles: ["phase1", "phase2", "phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 130m           # budget: 130 MB (114 MB measured idle)
+    environment:
+      HOMEPAGE_ALLOWED_HOSTS: "*"
+    volumes:
+      - ./config/homepage:/app/config
+    networks: [hub]
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    container_name: edgeserver-litellm
+    profiles: ["phase1", "phase2", "phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 450m           # budget: 450 MB
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes:
+      - ./config/litellm_config.yaml:/app/config.yaml:ro
+    networks: [hub]
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:slim   # :slim ≈300 MB idle vs ≈900 MB full
+    container_name: edgeserver-open-webui
+    profiles: ["phase1", "phase2", "phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 400m           # budget: 400 MB
+    environment:
+      OPENAI_API_BASE_URL: "http://litellm:4000/v1"
+      OPENAI_API_KEY: "hub-internal"            # placeholder — LiteLLM is LAN-only behind Caddy
+      WEBUI_NAME: "EDGESERVER"
+    volumes:
+      - open-webui-data:/app/backend/data
+    depends_on: [litellm]
+    networks: [hub]
+
+  # ---------------------------------------------------------------- phase 2
+  postgres:
+    image: postgres:16-alpine
+    container_name: edgeserver-postgres
+    profiles: ["phase2", "phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 150m           # budget: 150 MB
+    environment:
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: hub
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [hub]
+
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: edgeserver-n8n
+    profiles: ["phase2", "phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 650m           # budget: 650 MB (412 MB idle / 607 MB working, measured)
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_DATABASE: hub
+      DB_POSTGRESDB_USER: hub
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:-}
+      N8N_BASIC_AUTH_ACTIVE: "true"
+      N8N_BASIC_AUTH_USER: ${N8N_BASIC_AUTH_USER:-}
+      N8N_BASIC_AUTH_PASSWORD: ${N8N_BASIC_AUTH_PASSWORD:-}
+    volumes:
+      - n8n-data:/home/node/.n8n
+    depends_on: [postgres]
+    networks: [hub]
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: edgeserver-qdrant
+    profiles: ["phase2", "phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 300m           # budget: 300 MB at hub scale (Rust)
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks: [hub]
+
+  searxng:
+    image: searxng/searxng:latest
+    container_name: edgeserver-searxng
+    profiles: ["phase2", "phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 250m           # SearXNG + Valkey together budget 350 MB
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+    volumes:
+      - ./config/searxng-settings.yml.example:/etc/searxng/settings.yml:ro
+    depends_on: [valkey]
+    networks: [hub]
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: edgeserver-valkey
+    profiles: ["phase2", "phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 100m           # remainder of the 350 MB search budget
+    command: ["valkey-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    networks: [hub]
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: edgeserver-ollama
+    profiles: ["phase2", "phase3", "phase4"]
+    restart: unless-stopped
+    # Idle budget is 120 MB; the cap is higher because loading the tiny 3B model
+    # is the designed peak (+≈2.2 GB transient → ≈6.4 GB total). keep_alive is
+    # short so the model unloads minutes after the last job and the peak passes.
+    mem_limit: 2400m
+    environment:
+      OLLAMA_KEEP_ALIVE: "3m"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - ollama-data:/root/.ollama
+    networks: [hub]
+
+  # ---------------------------------------------------------------- phase 3
+  nats:
+    image: nats:2-alpine
+    container_name: edgeserver-nats
+    profiles: ["phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 64m            # budget: 40 MB (single Go binary, ~20–40 MB)
+    command: ["-js", "-m", "8222"]   # JetStream on; monitoring port internal only
+    volumes:
+      - nats-data:/data
+    networks: [hub]
+
+  glances:
+    image: nicolargo/glances:latest
+    container_name: edgeserver-glances
+    profiles: ["phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 128m           # budget: 90 MB
+    pid: host                 # host telemetry for the System pane
+    environment:
+      GLANCES_OPT: "-w"       # web/API server mode; consumed by the edge service
+    networks: [hub]
+
+  edge:
+    build: ./edge             # Dockerfile arrives with the phase-3 build — see edge/README.md
+    container_name: edgeserver-edge
+    profiles: ["phase3", "phase4"]
+    restart: unless-stopped
+    mem_limit: 192m           # budget: 150 MB
+    environment:
+      NATS_URL: "nats://nats:4222"
+      N8N_URL: "http://n8n:5678"
+      QDRANT_URL: "http://qdrant:6333"
+      GLANCES_URL: "http://glances:61208"
+    depends_on: [nats, n8n, qdrant, glances]
+    networks: [hub]
+
+  # ---------------------------------------------------------------- phase 4
+  hermes:
+    build: ./hermes           # packages the existing Hermes Agent checkout — see hermes/README.md
+    container_name: edgeserver-hermes
+    profiles: ["phase4"]
+    restart: unless-stopped
+    mem_limit: 450m           # budget: 450 MB
+    environment:
+      OPENAI_API_BASE_URL: "http://litellm:4000/v1"   # one endpoint, like everything else
+      NATS_URL: "nats://nats:4222"
+    depends_on: [litellm, nats]
+    networks: [hub]
+
+networks:
+  hub:
+    driver: bridge
+
+volumes:
+  caddy-data:
+  caddy-config:
+  open-webui-data:
+  postgres-data:
+  n8n-data:
+  qdrant-data:
+  ollama-data:
+  nats-data:

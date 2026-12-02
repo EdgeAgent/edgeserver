@@ -1,0 +1,29 @@
+EDGESERVER — Proprietary Licence
+
+Copyright © 2026 Edge Agency. All rights reserved.
+
+This repository and everything in it — the architecture, configuration,
+documentation, the `edge` service, the dashboard, the satellite protocol,
+and all other materials (collectively, "the System") — is the proprietary
+property of Edge Agency.
+
+No part of the System may be used, copied, modified, merged, published,
+distributed, sublicensed, or sold, in whole or in part, without a purchased
+licence or the prior written permission of Edge Agency.
+
+A purchased licence grants the licensee the right to use the System inside
+their own business operations, under the terms provided at purchase. It does
+not transfer ownership, and it does not permit redistribution or resale of
+the System itself.
+
+The System composes third-party open-source components (including Open
+WebUI, LiteLLM, n8n, Qdrant, SearXNG, NATS, Caddy, PostgreSQL and Ollama).
+Those components remain under their own licences; this licence covers the
+EDGESERVER composition, configuration, documentation and original code only,
+and does not restrict any right granted by a component's own licence.
+
+THE SYSTEM IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL EDGE AGENCY BE LIABLE FOR ANY CLAIM, DAMAGES, OR
+OTHER LIABILITY ARISING FROM THE USE OF THE SYSTEM.
+
+To purchase a licence or request permission, contact Edge Agency.

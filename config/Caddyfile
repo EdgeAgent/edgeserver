@@ -1,0 +1,33 @@
+# EDGESERVER Caddyfile — the only door into the hub.
+#
+# Reachable on the home LAN and over Tailscale ONLY. Nothing here is
+# published to the public internet. Hostnames below use the Tailscale
+# MagicDNS name as the example; adjust at install to the real tailnet name.
+
+edgeserver.tailnet.example {
+	# Mission control: the static 12-pane dashboard (edge/ phase 3+)
+	handle /dashboard* {
+		root * /srv/dashboard
+		file_server
+	}
+
+	# The edge service state API + SSE streams
+	handle /api/edge* {
+		reverse_proxy edge:8080
+	}
+
+	# Chat
+	handle /chat* {
+		reverse_proxy open-webui:8080
+	}
+
+	# Workflows
+	handle /n8n* {
+		reverse_proxy n8n:5678
+	}
+
+	# Default: the Homepage front door linking every service
+	handle {
+		reverse_proxy homepage:3000
+	}
+}

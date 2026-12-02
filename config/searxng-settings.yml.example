@@ -1,0 +1,20 @@
+# SearXNG settings — EXAMPLE. At install, copy to the host's SearXNG config,
+# replace the secret with a generated value (openssl rand -hex 32), and keep
+# the real file out of git. JSON output is enabled because Open WebUI and
+# n8n consume search results programmatically.
+
+general:
+  instance_name: "EDGESERVER Search"
+  debug: false
+
+server:
+  port: 8080
+  bind_address: "0.0.0.0"        # container-internal; Caddy is the only door
+  secret_key: "REPLACE-AT-INSTALL"
+  limiter: false
+
+search:
+  safe_search: 0
+  formats:
+    - html
+    - json                       # required for API consumers

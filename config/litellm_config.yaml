@@ -1,0 +1,52 @@
+# LiteLLM gateway config — EDGESERVER's single model endpoint.
+#
+# Every hub service (Open WebUI, n8n, Hermes, agents) points at
+# http://litellm:4000/v1 and asks for a friendly model name from this file.
+# Providers and keys live here and nowhere else.
+#
+# KEYS: placeholders only. Real values arrive via environment variables
+# (see ../.env.example) — NVIDIA_API_KEY / OPENROUTER_API_KEY, set in the
+# host's `.env`, never committed.
+
+model_list:
+  # --- NVIDIA free tier (build.nvidia.com) — OpenAI-compatible, ~40 RPM,
+  #     evaluation terms, keys expire after ~6 months (Vault tracks expiry).
+  - model_name: kimi-k3.1-pro
+    litellm_params:
+      model: openai/moonshotai/kimi-k3.1-pro
+      api_base: https://integrate.api.nvidia.com/v1
+      api_key: os.environ/NVIDIA_API_KEY
+
+  - model_name: nemotron-3-ultra
+    litellm_params:
+      model: openai/nvidia/nemotron-3-ultra-550b-a55b
+      api_base: https://integrate.api.nvidia.com/v1
+      api_key: os.environ/NVIDIA_API_KEY
+
+  # --- OpenRouter free models, via the existing OmniRoute/OpenRouter setup.
+  - model_name: openrouter-free
+    litellm_params:
+      model: openai/meta-llama/llama-3.3-70b-instruct:free
+      api_base: https://openrouter.ai/api/v1
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # --- Tiny local model (Ollama on the hub) — light/offline jobs only.
+  #     Pull on the host at install:  ollama pull qwen2.5:3b
+  - model_name: local-tiny
+    litellm_params:
+      model: ollama/qwen2.5:3b
+      api_base: http://ollama:11434
+
+# Fallback chain: if the free cloud tiers throttle or go down, the hub
+# degrades to the next provider instead of failing — local-tiny last.
+router_settings:
+  fallbacks:
+    - kimi-k3.1-pro: ["nemotron-3-ultra", "openrouter-free", "local-tiny"]
+    - nemotron-3-ultra: ["openrouter-free", "local-tiny"]
+    - openrouter-free: ["local-tiny"]
+  num_retries: 2
+  timeout: 120
+
+general_settings:
+  # The gateway is reachable only inside the hub network / behind Caddy.
+  master_key: os.environ/LITELLM_MASTER_KEY   # set in host .env at install

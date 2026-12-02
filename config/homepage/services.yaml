@@ -1,0 +1,22 @@
+# Homepage (gethomepage) front door — one plain page linking every service.
+# Copied to config/homepage/services.yaml at install; URLs assume the
+# Caddyfile routes in ../Caddyfile.
+
+- Mission Control:
+    - Dashboard:
+        href: /dashboard
+        description: 12 live panes — System, Agents, Skills, MCPs, Soul, Heartbeat, Goals, Deliverables, Memory/Brain, Connections, Pipelines, API Vault
+
+- Services:
+    - Chat:
+        href: /chat
+        description: Open WebUI (slim) → LiteLLM gateway
+    - Workflows:
+        href: /n8n
+        description: n8n — the house workflow engine
+    - Model Gateway:
+        href: http://litellm:4000/ui
+        description: LiteLLM — internal only, one endpoint for every model
+    - Memory:
+        href: http://qdrant:6333/dashboard
+        description: Qdrant — internal only, vectors / agent memory

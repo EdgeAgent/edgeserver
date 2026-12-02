@@ -1,0 +1,178 @@
+# EDGESERVER
+
+![Banner](assets/banner.png)
+
+[![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
+[![Status](https://img.shields.io/badge/status-design%20complete%20%C2%B7%20install%20pending-orange.svg)](#status)
+[![Hardware](https://img.shields.io/badge/hardware-Acer%20XC--830%20%C2%B7%208%20GB%20RAM-blue.svg)](#the-machine)
+[![RAM budget](https://img.shields.io/badge/RAM%20budget-4.2%20GB%20steady%20%C2%B7%206.4%20GB%20peak-green.svg)](#ram-budget--proof-it-fits)
+[![Sections](https://img.shields.io/badge/sections-12%20panes-blue.svg)](#the-12-sections--nothing-forgotten)
+[![Inference](https://img.shields.io/badge/inference-free%20cloud%20APIs-brightgreen.svg)](#architecture)
+
+**EDGESERVER is the always-on home for every agent Edge Agency runs** — a lightweight AI server and agent hub that lives on a small Acer desktop, hosts the agents, workflows, memory and tools in one place, and spreads light work across the other devices on the home network. It is deliberately **not** a local big-model box: the Acer orchestrates, and the heavy thinking happens on free cloud APIs. One tiny local model is kept only for light and offline jobs.
+
+**Status: design and research complete; nothing is installed yet.** The full requirements are in [docs/requirements-2026-12-02.md](docs/requirements-2026-12-02.md); the GitHub research sweep that picked every component — stars, licences, maintenance, measured RAM, and the CPU trap that eliminates the obvious alternatives — is in [docs/stack-research-2026-12-02.md](docs/stack-research-2026-12-02.md). Installation starts on approval, in the [build order](#build-order) below.
+
+## The machine
+
+| | |
+|---|---|
+| Host | Acer Aspire XC-830, hostname **EDGESERVER** |
+| CPU | Intel Pentium Silver J5040 — 4 low-power cores, SSE4.2, **no AVX, no GPU** |
+| RAM | 8 GB |
+| Storage | 1 TB (≈15 GB used by this stack) |
+
+Two hardware facts shape the whole design. **No GPU** means local inference of real models is off the table — a single 7B model would eat the entire machine. **No AVX** silently kills popular picks whose databases require it (MongoDB 5.0+ — which is why LibreChat's standard stack cannot run here at all). Every component below was chosen to fit inside those two facts.
+
+## Architecture
+
+The Acer is the **hub**: chat UI, model gateway, workflows, agent runtime, private search and memory all live on it as capped Docker services behind one reverse proxy. Every service that needs a model points at exactly **one** local endpoint — the LiteLLM gateway — which routes out to the free cloud providers. Devices around the house run tiny **satellite** reporters that register with the hub, heartbeat in, take small jobs (listeners, watchers, file drops — never inference), and are watched in return. A thin custom **`edge`** service aggregates the state of everything into one API; the **CLI** and the **12-pane dashboard** are two views of that API.
+
+```mermaid
+flowchart TB
+    subgraph cloud["Free cloud inference — the muscle"]
+        NV["NVIDIA free tier<br/>Kimi K3.1 Pro · Nemotron 3 Ultra"]
+        OR["OpenRouter free<br/>via OmniRoute"]
+    end
+    subgraph hub["EDGESERVER — the hub (Acer XC-830, 8 GB)"]
+        CADDY["Caddy — only door in"]
+        OWUI["Open WebUI :slim — chat"]
+        LLM["LiteLLM — model gateway"]
+        N8N["n8n — workflows"]
+        HERMES["Hermes Agent — resident agent"]
+        QD["Qdrant — memory / vectors"]
+        SX["SearXNG — private search"]
+        PG["PostgreSQL"]
+        OLL["Ollama — tiny local model, on demand"]
+        NATS["NATS — satellite bus"]
+        EDGE["edge service — one state API"]
+        DASH["Dashboard — 12 live CLI panes"]
+    end
+    subgraph sats["Satellites — home network devices"]
+        S1["Reporter: register · heartbeat · small jobs"]
+    end
+    CADDY --> OWUI & N8N & DASH
+    OWUI --> LLM
+    N8N --> LLM & QD & SX
+    HERMES --> LLM
+    LLM --> NV & OR & OLL
+    N8N --> PG
+    EDGE --> NATS & N8N & QD
+    DASH --> EDGE
+    S1 <-->|"LAN / Tailscale"| NATS
+    NITRO["Nitro — ComfyUI + Kokoro (GPU work)"] -.->|"called over the network, not hosted"| LLM
+```
+
+Nothing already running gets replaced: n8n and Hermes Agent are already Edge Agency's; OmniRoute stays upstream of the gateway; ComfyUI and Kokoro stay on the Nitro and are *called* over the network; Majordomo, Robot Orchestra and Jarvis point at the hub's gateway and memory instead of each wiring their own providers.
+
+## The stack
+
+| Layer | Pick | Job |
+|---|---|---|
+| Reverse proxy | **Caddy** | Automatic HTTPS; the only exposed door |
+| Front door | **Homepage** | One plain page linking every service |
+| Chat UI | **Open WebUI `:slim`** | Chat against any OpenAI-compatible endpoint; tools, RAG, voice (~300 MB idle as slim vs ~900 MB full) |
+| Model gateway | **LiteLLM** | One local OpenAI-compatible endpoint in front of NVIDIA free tier + OpenRouter/OmniRoute; fallbacks in one config |
+| Workflows | **n8n** | Already the house workflow engine — the hub gives it a permanent home |
+| Agent runtime | **Hermes Agent** + light Python agent services | The resident agent; frameworks (LangGraph / Pydantic AI class) are libraries, ~0 idle cost |
+| Private search | **SearXNG** (+ Valkey cache) | Self-hosted metasearch; Open WebUI and n8n plug in natively |
+| Vector / memory | **Qdrant** | Rust, smallest serious vector DB; agent memory store |
+| Database | **PostgreSQL** (shared) | n8n's database; available to memory layers later |
+| Tiny local inference | **Ollama**, on demand only | One 1–3B quantized model for light/offline jobs; unloads when idle |
+| Distribution bus | **NATS** | Single Go binary (~20–40 MB); satellite registration, heartbeats, jobs, event streams |
+| Host telemetry | **Glances** (API mode) | Host CPU/RAM/disk for the System pane |
+| Mission control | **`edge` service + CLI + pane dashboard** | The one bespoke piece — see [the 12 sections](#the-12-sections--nothing-forgotten) |
+
+Why not a one-command bundle (ODS and friends)? They are GPU-first: their reason to exist is local inference, which is dead weight on this CPU. This stack composes the same blueprint from the mature upstream projects, in cloud-API mode, sized down. Full candidate-by-candidate comparison: [docs/stack-research-2026-12-02.md](docs/stack-research-2026-12-02.md).
+
+## RAM budget — proof it fits
+
+Docker memory caps are set at the budgeted numbers in [`docker-compose.yml`](docker-compose.yml), so no service can eat the machine. Measured figures come from independent Docker benchmarks cited in the research; the rest are conservative estimates capped at budget.
+
+| Service | Cap | | Service | Cap |
+|---|---:|---|---|---:|
+| OS + Docker daemon | 800 MB | | Qdrant | 300 MB |
+| Caddy | 60 MB | | SearXNG + Valkey | 350 MB |
+| Homepage | 130 MB | | Ollama (idle) | 120 MB |
+| Open WebUI `:slim` | 400 MB | | Hermes Agent | 450 MB |
+| LiteLLM | 450 MB | | NATS | 40 MB |
+| n8n | 650 MB | | Glances | 90 MB |
+| PostgreSQL | 150 MB | | `edge` service | 150 MB |
+
+- **Steady state: ≈ 4.2 GB of 8 GB**
+- **Peak** (tiny 3B model loaded in Ollama): **≈ 6.4 GB — ~1.6 GB headroom**
+- Safety valves: per-container caps, short Ollama `keep_alive` so the model unloads after a few idle minutes, 2 GB swap file as spike insurance
+
+## The 12 sections — nothing forgotten
+
+The dashboard is a grid of **twelve live CLI-style panes** — dark monospace panels streaming status tables and tail-like feeds over SSE from the `edge` service — so every part of the system can be watched working. The CLI exposes the same sections (`edge status`, `edge agents`, `edge vault`, …). Homepage stays the plain services front door; the pane dashboard is mission control. Same relationship as Jarvis: **the HUD is a view; EDGESERVER is where the map actually lives.**
+
+| # | Section | Source of truth on the hub | Gap coverage |
+|---|---|---|---|
+| 1 | **System** | Glances API + Docker API + satellite telemetry | Fully covered |
+| 2 | **Agents** | Agents publish state to NATS (`agent.<name>.state`) | Non-reporting agents get a supervisor shim that reports for them — none invisible |
+| 3 | **Skills** | Filesystem index of the skills library + per-agent load config | File-watcher rebuilds the index live |
+| 4 | **MCPs** | Connector registry + each connector's own status check, on a timer | No status API → TCP/process liveness probe; state never guessed |
+| 5 | **Soul** | Canonical SOUL.md / IDENTITY.md copies on the hub | Pane shows presence/version/hash only; full text on explicit CLI read |
+| 6 | **Heartbeat** | HEARTBEAT.md checks run by hub schedulers, visible ticks | Satellite/service-down watchdog alerts land here too |
+| 7 | **Goals** | The goals records, read-only | Reflects the record, never an inferred status |
+| 8 | **Deliverables** | Watched output dirs + completion events on NATS | File-watcher catches tools that never publish events |
+| 9 | **Memory / Brain** | Memory index + Brain `graph.json` sync state + Qdrant stats | Reads the existing brain-sync job's state; doesn't re-implement it |
+| 10 | **Connections** | Account-level connector checks + Tailscale peers + satellite registry | Same probe data as the MCPs pane, account/device view, no double cost |
+| 11 | **Pipelines** | n8n API (active workflows, live executions) + timers + run logs | Off-n8n loops register as NATS publishers via the same shim pattern |
+| 12 | **API Vault** | The hub's credential store | **Presence + health only** — a cheap authenticated ping per provider and known expiries (e.g. NVIDIA keys ~6 months). Values are never read by the dashboard, never sent over the API, never logged |
+
+## Distribution — satellites
+
+Every other device on the network can run a tiny reporter (small Python/Go agent, or Glances in server mode) that speaks to the hub's NATS bus over the LAN or Tailscale — no ports opened to the internet:
+
+1. **Register** — on boot it publishes `sat.register` {name, device, OS, capabilities}; the hub records it and it appears in the System and Connections panes.
+2. **Report** — every 15–30 s, `sat.<name>.heartbeat` {cpu, ram, disk, watcher states, last job result}; watchers publish events the moment they fire.
+3. **Work** — small jobs arrive on `sat.<name>.task`, results return on `sat.<name>.result`. Light work only: listeners, watchers, scrapers, file drops — never inference.
+4. **Be watched** — the hub's watchdog marks a satellite **stale after 3 missed heartbeats, down after 5**, and raises a Heartbeat-pane alert. Each satellite carries its own NATS credential, tracked by the Vault (presence/health only).
+
+Protocol detail: [satellite/README.md](satellite/README.md).
+
+## Repository layout
+
+```
+docker-compose.yml        The hub stack — every service capped at its budget number
+.env.example              Variable names only. Real values live on the host, never in git
+config/                   LiteLLM gateway config, Caddyfile, Homepage + SearXNG examples
+edge/                     The bespoke layer: state API, CLI, 12-pane dashboard (built in phases)
+satellite/                The satellite reporter protocol + per-device notes
+hermes/                   How the existing Hermes Agent is packaged as a hub service
+deploy/                   Install order and per-phase notes
+docs/                     Requirements + the research that picked the stack
+assets/                   Banner + icon (finished branding, Ink Navy / gold)
+```
+
+## Build order
+
+On approval — each phase lands working before the next starts:
+
+1. Docker + swap on EDGESERVER; Caddy + Homepage skeleton
+2. LiteLLM wired to the NVIDIA free tier, smoke-tested; Open WebUI `:slim`
+3. n8n + PostgreSQL + Qdrant; SearXNG; Ollama tiny model
+4. NATS + the first satellite reporter on one device, as the proof
+5. `edge` service — System, Agents and Pipelines sections first
+6. Remaining nine sections; **the dashboard ships when all 12 panes are live**, not pane-by-pane over weeks
+7. `edge` CLI; Hermes and the existing loops registered on the bus
+
+## Status
+
+- ✅ Requirements locked (2026-12-02) — [docs/requirements-2026-12-02.md](docs/requirements-2026-12-02.md)
+- ✅ Stack research complete, every component verified against its GitHub repo (2026-12-02) — [docs/stack-research-2026-12-02.md](docs/stack-research-2026-12-02.md)
+- ✅ This repository: README, branding, Compose skeleton, config examples, component scaffolding
+- ⏳ Installation on EDGESERVER — waits on approval of the design
+- ⏳ GitHub push — waits on the empty `edgeserver` repo being created; this local repo is committed and ready
+
+## Safety notes
+
+- **No credentials in this repo, ever.** Config files carry placeholders and environment-variable references only; `.env` and key files are git-ignored. The API Vault section reports presence and health — never values.
+- **Nothing is exposed to the internet.** Only Caddy is reachable, on the LAN/Tailscale; satellites never take inbound connections from outside the network.
+- **The free tiers are prototyping fuel.** NVIDIA's free tier is rate-limited (~40 RPM) and evaluation-terms; the gateway's fallback chain (NVIDIA → OpenRouter free → tiny local model) is what keeps the hub useful inside those limits.
+
+## Licence
+
+Proprietary — © 2026 Edge Agency, all rights reserved. See [LICENSE](LICENSE).

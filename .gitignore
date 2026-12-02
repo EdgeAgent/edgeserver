@@ -1,0 +1,29 @@
+# Secrets — never in git. Real values live on the host only.
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*secret*
+*credentials*
+
+# Runtime data volumes (host-local state)
+data/
+*/data/
+postgres-data/
+qdrant-data/
+n8n-data/
+ollama-data/
+
+# Python / Node build residue
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+dist/
+
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
