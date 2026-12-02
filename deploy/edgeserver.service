@@ -1,0 +1,26 @@
+# EDGESERVER — boot service.
+#
+# install.sh renders this file (replacing __INSTALL_DIR__ with the
+# real checkout path) into /etc/systemd/system/edgeserver.service and
+# enables it. On boot it brings the hub stack up; the profiles it
+# starts come from COMPOSE_PROFILES in the install dir's .env, which
+# install.sh writes — so the boot bring-up always matches what was
+# installed. Every service also carries `restart: unless-stopped`,
+# so this unit is the explicit, inspectable bring-up on top of
+# Docker's own restart behaviour, not a replacement for it.
+
+[Unit]
+Description=EDGESERVER hub stack (Docker Compose)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=__INSTALL_DIR__
+ExecStart=/usr/bin/docker compose up -d
+ExecStop=/usr/bin/docker compose down
+
+[Install]
+WantedBy=multi-user.target

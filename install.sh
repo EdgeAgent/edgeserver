@@ -15,8 +15,12 @@
 #      and re-run this script (or `docker compose up -d`) to apply.
 #   4. Brings up the hub by phase (default: phase 1 — proxy, front
 #      door, model gateway, chat). Use --all for every phase, or
-#      --phase N for a single phase.
-#   5. Prints where the front door is.
+#      --phase N for a single phase. The chosen profiles are recorded
+#      in .env as COMPOSE_PROFILES, so the boot service and
+#      scripts/update.sh always target the phases this host runs.
+#   5. Installs + enables the systemd boot service
+#      (deploy/edgeserver.service) when systemd + sudo are available.
+#   6. Runs scripts/verify.sh and prints where the front door is.
 #
 # Safe to re-run: it never overwrites an existing .env or regenerates
 # secrets that already exist.
@@ -80,13 +84,36 @@ fill_secret SEARXNG_SECRET
 grep -qE '^N8N_BASIC_AUTH_USER=$' .env && sed -i 's|^N8N_BASIC_AUTH_USER=$|N8N_BASIC_AUTH_USER=edge|' .env || true
 
 # --- 4. Bring the hub up ----------------------------------------------
+# Record the active profiles in .env: plain `docker compose` commands
+# (the boot service, scripts/update.sh) read COMPOSE_PROFILES from
+# .env, so they always match what this install runs. Not a secret —
+# safe to refresh on every run.
+PROFILES_CSV="$(echo $PHASE | tr ' ' ',')"
+if grep -qE '^COMPOSE_PROFILES=' .env; then
+  sed -i "s|^COMPOSE_PROFILES=.*|COMPOSE_PROFILES=${PROFILES_CSV}|" .env
+else
+  echo "COMPOSE_PROFILES=${PROFILES_CSV}" >> .env
+fi
 PROFILES=""
 for p in $PHASE; do PROFILES="$PROFILES --profile $p"; done
 echo "Starting profiles:${PROFILES}"
 # shellcheck disable=SC2086
 docker compose $PROFILES up -d
 
-# --- 5. Where things are ----------------------------------------------
+# --- 5. Boot service (best effort, idempotent) -------------------------
+if command -v systemctl >/dev/null 2>&1 && [ -d /etc/systemd/system ] && sudo -n true 2>/dev/null; then
+  sed "s|__INSTALL_DIR__|$PWD|g" deploy/edgeserver.service | sudo tee /etc/systemd/system/edgeserver.service >/dev/null
+  sudo systemctl daemon-reload
+  sudo systemctl enable edgeserver.service >/dev/null 2>&1 || true
+  echo "Boot service: edgeserver.service installed + enabled"
+else
+  echo "Boot service: skipped (needs systemd + passwordless sudo) — the stack still restarts via Docker's unless-stopped policy."
+  echo "  Manual install: sed \"s|__INSTALL_DIR__|$PWD|g\" deploy/edgeserver.service | sudo tee /etc/systemd/system/edgeserver.service && sudo systemctl daemon-reload && sudo systemctl enable edgeserver.service"
+fi
+
+# --- 6. Verify + where things are --------------------------------------
+echo
+./scripts/verify.sh || echo "(verify reported issues above — the stack is up; fix and re-run ./scripts/verify.sh)"
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo
 echo "== EDGESERVER is up =="
@@ -94,5 +121,6 @@ echo "Front door (Homepage):  http://${IP:-localhost}/"
 echo "Chat (Open WebUI):      via the front door"
 echo "Model gateway (LiteLLM): http://${IP:-localhost}:4000 (internal key in .env)"
 echo
+echo "Operations: ./scripts/backup.sh · ./scripts/restore.sh <tarball> · ./scripts/update.sh · ./scripts/verify.sh"
 echo "Next: add provider API keys to .env (blank = that provider is off),"
 echo "then re-run ./install.sh --all to bring up every phase."

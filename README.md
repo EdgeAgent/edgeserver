@@ -21,6 +21,22 @@ git clone https://github.com/EdgeAgent/edgeserver.git && cd edgeserver && ./inst
 
 `install.sh` checks for Docker (installing it via the official script if missing), adds a 2 GB swap file if the host has none, creates `.env` from the example and auto-generates the local service secrets, then brings the hub up phase by phase (phase 1 by default; `./install.sh --all` for everything). Provider API keys go in `.env` — a blank key disables only that provider. Safe to re-run; it never overwrites an existing `.env`.
 
+## Operations
+
+Day-to-day running lives in `scripts/` — four commands, all safe to re-run:
+
+```bash
+./scripts/backup.sh                          # every volume + config/ + .env → one timestamped tarball in ~/edgeserver-backups/
+./scripts/restore.sh ~/edgeserver-backups/edgeserver-backup-<ts>.tar.gz
+./scripts/update.sh                          # git pull + image pull + restart + verify
+./scripts/verify.sh                          # the smoke test (see below)
+```
+
+- **Backup / restore** — backup snapshots all eight named volumes through a throwaway container (the stack keeps running) and bundles `config/`, `docker-compose.yml` and `.env` with them. The tarball contains `.env` — treat it as a secret. Restore stops the stack, writes everything back, and restarts it.
+- **Update** — pulls the repo and the service images, restarts in place, then runs verify. The phases it touches come from `COMPOSE_PROFILES` in `.env`, which `install.sh` writes — an update never starts a phase the host doesn't run.
+- **Verify** — the smoke test. The static half runs anywhere: the Compose file and the LiteLLM config must parse, and `.env` must carry every key `.env.example` names (key names only — values never print). The live half, when Docker is up, validates the rendered Compose config and reports each service's health against the same endpoints the Compose healthchecks probe.
+- **Boot service** — `install.sh` also installs `deploy/edgeserver.service` (rendered with the real install path) and enables it where systemd + sudo allow: on boot, `docker compose up -d` in the install dir, on top of each service's own `unless-stopped` restart policy. Every service carries a healthcheck and json-file log rotation (10 MB × 3) in `docker-compose.yml`, so a sick service is visible in `docker compose ps` and logs can't eat the disk.
+
 ## The machine
 
 | | |
@@ -153,7 +169,8 @@ config/                   LiteLLM gateway config, Caddyfile, Homepage + SearXNG 
 edge/                     The bespoke layer: state API, CLI, 12-pane dashboard (built in phases)
 satellite/                The satellite reporter protocol + per-device notes
 hermes/                   How the existing Hermes Agent is packaged as a hub service
-deploy/                   Install order and per-phase notes
+scripts/                  Day-to-day operations: backup, restore, update, verify (smoke test)
+deploy/                   Install order and per-phase notes + the systemd boot service
 docs/                     Requirements + the research that picked the stack
 assets/                   Banner + icon (finished branding, Ink Navy / gold)
 ```
