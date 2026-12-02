@@ -24,3 +24,37 @@ Lineage: hypothesis → what was built → metric/result → keep/discard → ne
 - **Result:** local repo committed; design/research phase complete.
 - **Keep.** Next: Kevin creates the empty `edgeserver` repo on GitHub →
   push. Then install phase 1 on his approval.
+
+## 2026-12-02 — Big smoke test + 300 panel on the hardened tree (Kevin's order)
+
+- **State tested:** `b1f06f8` + hardening commits `4ea692b` (healthchecks,
+  log rotation, service_healthy ordering on all 15 services) and `d6a0a17`
+  (backup/restore/update/verify scripts, systemd boot service, install.sh
+  finishing steps), on this `hardening` branch — unmerged, unpushed.
+- **Hypothesis:** the hardened build is statically sound and panel-clean
+  enough that the only remaining gate is the live install on the Acer.
+- **Smoke test (static suite, 138 checks):** 137 PASS / 1 FAIL. The one
+  failure is environmental — shellcheck is not installed in the build VM;
+  all 6 shell scripts pass `bash -n`. Verified highlights: caps sum
+  5,924 MB of 8,192 MB; only Caddy publishes ports; kimi-uncensored in
+  zero of 10 fallback chains; every Compose/gateway env var documented in
+  `.env.example`. The repo's own `verify.sh` static half: PASS. **No live
+  stack-up was run or claimed** — no Docker in the VM, nothing on the Acer
+  yet; the live half runs at install time.
+- **Panel (Panel in a Box, builders mix, 300, seed 42, 7 runs):** full
+  repo **7.2 / trust 6.9 / 31% would act**. Areas: architecture 6.6,
+  completeness 6.3 ⚠️, install 6.9, reliability 6.3 ⚠️, security 6.7,
+  maintainability 6.3 ⚠️ (below the 6.5 gate). Top objection on five of
+  six areas: "a promise with nothing to touch" (~197/300) — nothing has
+  ever run, so runtime-dependent scores are capped exactly as the
+  pipeline's were by $0 closed.
+- **Top fixes (record):** (1) install on the Acer and run the live drills,
+  print measured numbers; (2) close the start-to-finish gaps — whole-stack
+  default install, installer warnings for the OmniRoute image + tailnet
+  hostname, build or re-scope the `edge`/dashboard layer; (3) scheduled +
+  off-box backups, one tested restore, pin the 9 floating image tags.
+- **Result:** full record at
+  `~/workspace/your_files/edgeserver-smoke-and-panel-2026-12-02.md`
+  (smoke table + panel scores + fixes + the not-live-tested boundary).
+- **Keep.** Next: merge `hardening` → main and push (parent's call), then
+  the Acer install session, where the live half of this test runs.
