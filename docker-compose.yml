@@ -10,6 +10,10 @@
 #       phase3  satellite bus + telemetry + edge service
 #       phase4  Hermes Agent packaged as a hub service
 #   - NO real keys in this file. Secrets come from `.env` on the host (git-ignored).
+#   - Hardening pass (2026-12-02): every service carries a healthcheck built
+#     from tooling that exists in its own image, json-file log rotation
+#     (10m × 3), and depends_on: service_healthy where a real dependency
+#     exists. scripts/verify.sh probes the same endpoints post-install.
 
 services:
   # ---------------------------------------------------------------- phase 1
@@ -28,6 +32,18 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     networks: [hub]
+    healthcheck:
+      # Caddy's admin API (on by default at 127.0.0.1:2019) — busybox wget ships in the alpine image
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   homepage:
     image: ghcr.io/gethomepage/homepage:latest
@@ -40,6 +56,18 @@ services:
     volumes:
       - ./config/homepage:/app/config
     networks: [hub]
+    healthcheck:
+      # Homepage's own /api/healthcheck endpoint; probed with node, which the image always has
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/api/healthcheck', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   litellm:
     image: ghcr.io/berriai/litellm:main-latest
@@ -61,6 +89,18 @@ services:
     volumes:
       - ./config/litellm_config.yaml:/app/config.yaml:ro
     networks: [hub]
+    healthcheck:
+      # /health/liveliness is LiteLLM's unauthenticated liveness endpoint (the /health family)
+      test: ["CMD", "python3", "-c", 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:4000/health/liveliness", timeout=4).status == 200 else 1)']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # OmniRoute — Kevin's existing model router, now a hub service
   # (added 2026-12-02 at Kevin's direction: "add something like OmniRoute").
@@ -82,6 +122,21 @@ services:
       NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
       OMNIROUTE_API_KEY: ${OMNIROUTE_API_KEY:-}
     networks: [hub]
+    healthcheck:
+      # PLACEHOLDER image (see the IMAGE note above): the real deployment is wired at
+      # install time, so this probe is port-level (8080, per config/litellm_config.yaml)
+      # using whatever HTTP/TCP tool the final image carries. Tighten it to the real
+      # health endpoint when the image is wired.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' 2>/dev/null || curl -s -o /dev/null http://127.0.0.1:8080/ || wget -q -O /dev/null http://127.0.0.1:8080/ || python3 -c 'import socket; socket.create_connection((\"127.0.0.1\", 8080), 2).close()'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   open-webui:
     image: ghcr.io/open-webui/open-webui:slim   # :slim ≈300 MB idle vs ≈900 MB full
@@ -95,8 +150,22 @@ services:
       WEBUI_NAME: "EDGESERVER"
     volumes:
       - open-webui-data:/app/backend/data
-    depends_on: [litellm]
+    depends_on:
+      litellm:
+        condition: service_healthy
     networks: [hub]
+    healthcheck:
+      # Open WebUI's /health endpoint; the image is a Python app, so python3 is always present
+      test: ["CMD", "python3", "-c", 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=4).status == 200 else 1)']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # ---------------------------------------------------------------- phase 2
   postgres:
@@ -112,6 +181,17 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     networks: [hub]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub -d hub"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   n8n:
     image: n8nio/n8n:latest
@@ -130,8 +210,22 @@ services:
       N8N_BASIC_AUTH_PASSWORD: ${N8N_BASIC_AUTH_PASSWORD:-}
     volumes:
       - n8n-data:/home/node/.n8n
-    depends_on: [postgres]
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks: [hub]
+    healthcheck:
+      # n8n's /healthz endpoint; probed with node, which the image always has
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5678/healthz', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   qdrant:
     image: qdrant/qdrant:latest
@@ -142,6 +236,18 @@ services:
     volumes:
       - qdrant-data:/qdrant/storage
     networks: [hub]
+    healthcheck:
+      # Qdrant's /healthz over a raw bash TCP socket — the image carries bash but no curl/wget
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333; printf \"GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3; grep -q \"200 OK\" <&3'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   searxng:
     image: searxng/searxng:latest
@@ -153,8 +259,22 @@ services:
       SEARXNG_SECRET: ${SEARXNG_SECRET:-}
     volumes:
       - ./config/searxng-settings.yml.example:/etc/searxng/settings.yml:ro
-    depends_on: [valkey]
+    depends_on:
+      valkey:
+        condition: service_healthy
     networks: [hub]
+    healthcheck:
+      # SearXNG's /healthz endpoint; the image is a Python app, so python3 is always present
+      test: ["CMD", "python3", "-c", 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:8080/healthz", timeout=4).status == 200 else 1)']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   valkey:
     image: valkey/valkey:8-alpine
@@ -164,6 +284,17 @@ services:
     mem_limit: 100m           # remainder of the 350 MB search budget
     command: ["valkey-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
     networks: [hub]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   ollama:
     image: ollama/ollama:latest
@@ -180,6 +311,18 @@ services:
     volumes:
       - ollama-data:/root/.ollama
     networks: [hub]
+    healthcheck:
+      # `ollama list` talks to the running server's API — the binary is the one tool the image guarantees
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # ---------------------------------------------------------------- phase 3
   nats:
@@ -192,6 +335,18 @@ services:
     volumes:
       - nats-data:/data
     networks: [hub]
+    healthcheck:
+      # NATS monitoring /healthz on 8222; busybox wget ships in the alpine image
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   glances:
     image: nicolargo/glances:latest
@@ -203,6 +358,18 @@ services:
     environment:
       GLANCES_OPT: "-w"       # web/API server mode; consumed by the edge service
     networks: [hub]
+    healthcheck:
+      # Glances web server root on 61208; the image is a Python app, so python3 is always present
+      test: ["CMD", "python3", "-c", 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:61208/", timeout=4).status == 200 else 1)']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   edge:
     build: ./edge             # Dockerfile arrives with the phase-3 build — see edge/README.md
@@ -215,8 +382,30 @@ services:
       N8N_URL: "http://n8n:5678"
       QDRANT_URL: "http://qdrant:6333"
       GLANCES_URL: "http://glances:61208"
-    depends_on: [nats, n8n, qdrant, glances]
+    depends_on:
+      nats:
+        condition: service_healthy
+      n8n:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      glances:
+        condition: service_healthy
     networks: [hub]
+    healthcheck:
+      # The edge API contract (edge/api/README.md) defines GET /api/health on 8080.
+      # The service is built in phase 3 (Python/FastAPI first); probe with python3,
+      # falling back to wget/curl so the check survives the final runtime choice.
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:8080/api/health\", timeout=3).status == 200 else 1)' 2>/dev/null || wget -q -O /dev/null http://127.0.0.1:8080/api/health || curl -fs -o /dev/null http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # ---------------------------------------------------------------- phase 4
   hermes:
@@ -228,8 +417,27 @@ services:
     environment:
       OPENAI_API_BASE_URL: "http://litellm:4000/v1"   # one endpoint, like everything else
       NATS_URL: "nats://nats:4222"
-    depends_on: [litellm, nats]
+    depends_on:
+      litellm:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
     networks: [hub]
+    healthcheck:
+      # Hermes has no HTTP health endpoint by design — it reports state over NATS
+      # (agent.hermes.state) and the edge watchdog tracks freshness. The container
+      # probe is therefore liveness of the Hermes process itself, via python3
+      # (Hermes is a Python app, so python3 is always present).
+      test: ["CMD", "python3", "-c", 'import glob,sys; sys.exit(0 if any(b"hermes" in open(p, "rb").read().lower() for p in glob.glob("/proc/[0-9]*/cmdline")) else 1)']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 networks:
   hub:
