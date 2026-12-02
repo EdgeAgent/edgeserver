@@ -7,9 +7,9 @@
 [![Hardware](https://img.shields.io/badge/hardware-Acer%20XC--830%20%C2%B7%208%20GB%20RAM-blue.svg)](#the-machine)
 [![RAM budget](https://img.shields.io/badge/RAM%20budget-4.2%20GB%20steady%20%C2%B7%206.4%20GB%20peak-green.svg)](#ram-budget--proof-it-fits)
 [![Sections](https://img.shields.io/badge/sections-12%20panes-blue.svg)](#the-12-sections--nothing-forgotten)
-[![Inference](https://img.shields.io/badge/inference-free%20cloud%20APIs-brightgreen.svg)](#architecture)
+[![Inference](https://img.shields.io/badge/inference-all%20models%20%C2%B7%20frontier%20%2B%20free-brightgreen.svg)](#architecture)
 
-**EDGESERVER is the always-on home for every agent Edge Agency runs** — a lightweight AI server and agent hub that lives on a small Acer desktop, hosts the agents, workflows, memory and tools in one place, and spreads light work across the other devices on the home network. It is deliberately **not** a local big-model box: the Acer orchestrates, and the heavy thinking happens on free cloud APIs. One tiny local model is kept only for light and offline jobs.
+**EDGESERVER is the always-on home for every agent Edge Agency runs** — a lightweight AI server and agent hub that lives on a small Acer desktop, hosts the agents, workflows, memory and tools in one place, and spreads light work across the other devices on the home network. It is deliberately **not** a local big-model box: the Acer orchestrates, and the heavy thinking happens on cloud APIs — **all of them, frontier paid tiers and free endpoints alike** (model policy set by Kevin, 2026-12-02: free is one lane, not the ceiling). One tiny local model is kept only for light and offline jobs.
 
 **Status: design and research complete; nothing is installed yet.** The full requirements are in [docs/requirements-2026-12-02.md](docs/requirements-2026-12-02.md); the GitHub research sweep that picked every component — stars, licences, maintenance, measured RAM, and the CPU trap that eliminates the obvious alternatives — is in [docs/stack-research-2026-12-02.md](docs/stack-research-2026-12-02.md). Installation starts on approval, in the [build order](#build-order) below.
 
@@ -26,13 +26,14 @@ Two hardware facts shape the whole design. **No GPU** means local inference of r
 
 ## Architecture
 
-The Acer is the **hub**: chat UI, model gateway, workflows, agent runtime, private search and memory all live on it as capped Docker services behind one reverse proxy. Every service that needs a model points at exactly **one** local endpoint — the LiteLLM gateway — which routes out to the free cloud providers. Devices around the house run tiny **satellite** reporters that register with the hub, heartbeat in, take small jobs (listeners, watchers, file drops — never inference), and are watched in return. A thin custom **`edge`** service aggregates the state of everything into one API; the **CLI** and the **12-pane dashboard** are two views of that API.
+The Acer is the **hub**: chat UI, model gateway, workflows, agent runtime, private search and memory all live on it as capped Docker services behind one reverse proxy. Every service that needs a model points at exactly **one** local endpoint — the LiteLLM gateway — which routes out to every configured provider: Anthropic, OpenAI, Google, Amazon Bedrock (Ergo), OpenRouter's full catalogue, the NVIDIA free tier, and the tiny local model. Devices around the house run tiny **satellite** reporters that register with the hub, heartbeat in, take small jobs (listeners, watchers, file drops — never inference), and are watched in return. A thin custom **`edge`** service aggregates the state of everything into one API; the **CLI** and the **12-pane dashboard** are two views of that API.
 
 ```mermaid
 flowchart TB
-    subgraph cloud["Free cloud inference — the muscle"]
+    subgraph cloud["Cloud inference — the muscle (all models)"]
         NV["NVIDIA free tier<br/>Kimi K3.1 Pro · Nemotron 3 Ultra"]
-        OR["OpenRouter free<br/>via OmniRoute"]
+        OR["OpenRouter — full catalogue<br/>paid + free, via OmniRoute"]
+        FR["Frontier direct<br/>Claude · GPT · Gemini · Ergo on Bedrock"]
     end
     subgraph hub["EDGESERVER — the hub (Acer XC-830, 8 GB)"]
         CADDY["Caddy — only door in"]
@@ -55,7 +56,7 @@ flowchart TB
     OWUI --> LLM
     N8N --> LLM & QD & SX
     HERMES --> LLM
-    LLM --> NV & OR & OLL
+    LLM --> NV & OR & FR & OLL
     N8N --> PG
     EDGE --> NATS & N8N & QD
     DASH --> EDGE
@@ -72,7 +73,7 @@ Nothing already running gets replaced: n8n and Hermes Agent are already Edge Age
 | Reverse proxy | **Caddy** | Automatic HTTPS; the only exposed door |
 | Front door | **Homepage** | One plain page linking every service |
 | Chat UI | **Open WebUI `:slim`** | Chat against any OpenAI-compatible endpoint; tools, RAG, voice (~300 MB idle as slim vs ~900 MB full) |
-| Model gateway | **LiteLLM** | One local OpenAI-compatible endpoint in front of NVIDIA free tier + OpenRouter/OmniRoute; fallbacks in one config |
+| Model gateway | **LiteLLM** | One local OpenAI-compatible endpoint in front of every provider — frontier direct (Claude, GPT, Gemini, Ergo), OpenRouter's full catalogue, NVIDIA free tier; fallbacks in one config |
 | Workflows | **n8n** | Already the house workflow engine — the hub gives it a permanent home |
 | Agent runtime | **Hermes Agent** + light Python agent services | The resident agent; frameworks (LangGraph / Pydantic AI class) are libraries, ~0 idle cost |
 | Private search | **SearXNG** (+ Valkey cache) | Self-hosted metasearch; Open WebUI and n8n plug in natively |
@@ -152,7 +153,7 @@ assets/                   Banner + icon (finished branding, Ink Navy / gold)
 On approval — each phase lands working before the next starts:
 
 1. Docker + swap on EDGESERVER; Caddy + Homepage skeleton
-2. LiteLLM wired to the NVIDIA free tier, smoke-tested; Open WebUI `:slim`
+2. LiteLLM wired to all providers with keys present (frontier direct, Ergo, OpenRouter, NVIDIA free tier), smoke-tested; Open WebUI `:slim`
 3. n8n + PostgreSQL + Qdrant; SearXNG; Ollama tiny model
 4. NATS + the first satellite reporter on one device, as the proof
 5. `edge` service — System, Agents and Pipelines sections first
@@ -171,7 +172,7 @@ On approval — each phase lands working before the next starts:
 
 - **No credentials in this repo, ever.** Config files carry placeholders and environment-variable references only; `.env` and key files are git-ignored. The API Vault section reports presence and health — never values.
 - **Nothing is exposed to the internet.** Only Caddy is reachable, on the LAN/Tailscale; satellites never take inbound connections from outside the network.
-- **The free tiers are prototyping fuel.** NVIDIA's free tier is rate-limited (~40 RPM) and evaluation-terms; the gateway's fallback chain (NVIDIA → OpenRouter free → tiny local model) is what keeps the hub useful inside those limits.
+- **The free tiers are prototyping fuel.** NVIDIA's free tier is rate-limited (~40 RPM), evaluation-terms, and NVIDIA records inputs/outputs — never route private or client data through it. Frontier providers are the default for real work; the gateway's fallback chains (frontier → free tier → tiny local model) keep the hub running when any one provider throttles or goes down.
 
 ## Licence
 

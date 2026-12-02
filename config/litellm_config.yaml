@@ -4,13 +4,93 @@
 # http://litellm:4000/v1 and asks for a friendly model name from this file.
 # Providers and keys live here and nowhere else.
 #
+# MODEL POLICY (Kevin, 2026-12-02): ALL models — frontier paid tiers AND
+# the free endpoints. Free is one lane, not the ceiling. Any provider with
+# a key present in the host `.env` is live; a missing key simply disables
+# that provider's entries, nothing else breaks.
+#
 # KEYS: placeholders only. Real values arrive via environment variables
-# (see ../.env.example) — NVIDIA_API_KEY / OPENROUTER_API_KEY, set in the
-# host's `.env`, never committed.
+# (see ../.env.example), set in the host's `.env`, never committed.
 
 model_list:
-  # --- NVIDIA free tier (build.nvidia.com) — OpenAI-compatible, ~40 RPM,
-  #     evaluation terms, keys expire after ~6 months (Vault tracks expiry).
+  # ============================================================
+  # FRONTIER — Anthropic (direct)
+  # ============================================================
+  - model_name: claude-opus
+    litellm_params:
+      model: anthropic/claude-opus-4-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  - model_name: claude-sonnet
+    litellm_params:
+      model: anthropic/claude-sonnet-4-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  - model_name: claude-haiku
+    litellm_params:
+      model: anthropic/claude-haiku-4-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  # ============================================================
+  # FRONTIER — OpenAI (direct)
+  # ============================================================
+  - model_name: gpt-flagship
+    litellm_params:
+      model: openai/gpt-5.1
+      api_key: os.environ/OPENAI_API_KEY
+
+  - model_name: gpt-mini
+    litellm_params:
+      model: openai/gpt-5-mini
+      api_key: os.environ/OPENAI_API_KEY
+
+  # ============================================================
+  # FRONTIER — Google Gemini (direct)
+  # ============================================================
+  - model_name: gemini-pro
+    litellm_params:
+      model: gemini/gemini-3-pro
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: gemini-flash
+    litellm_params:
+      model: gemini/gemini-3-flash
+      api_key: os.environ/GEMINI_API_KEY
+
+  # ============================================================
+  # AMAZON ERGO — Bedrock (open-weight, $1 in / $3 out per 1M tokens;
+  # announced re:Invent 2026-12-01; Turbo mode is limited preview and
+  # is NOT assumed here — standard Bedrock endpoint only).
+  # ============================================================
+  - model_name: ergo
+    litellm_params:
+      model: bedrock/amazon.ergo-v1
+      aws_access_key_id: os.environ/AWS_ACCESS_KEY_ID
+      aws_secret_access_key: os.environ/AWS_SECRET_ACCESS_KEY
+      aws_region_name: os.environ/AWS_REGION
+
+  # ============================================================
+  # OPENROUTER — one key, the whole catalogue (paid + free).
+  # `openrouter-auto` lets OpenRouter pick; add any catalogue model
+  # the same way when a job needs a specific one.
+  # ============================================================
+  - model_name: openrouter-auto
+    litellm_params:
+      model: openrouter/openrouter/auto
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  - model_name: openrouter-free
+    litellm_params:
+      model: openai/meta-llama/llama-3.3-70b-instruct:free
+      api_base: https://openrouter.ai/api/v1
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # ============================================================
+  # NVIDIA FREE TIER (build.nvidia.com) — OpenAI-compatible, ~40 RPM,
+  # evaluation terms, keys expire after ~6 months (Vault tracks expiry).
+  # NOTE: NVIDIA records inputs/outputs — never route private or
+  # client data through these two entries.
+  # ============================================================
   - model_name: kimi-k3.1-pro
     litellm_params:
       model: openai/moonshotai/kimi-k3.1-pro
@@ -23,26 +103,28 @@ model_list:
       api_base: https://integrate.api.nvidia.com/v1
       api_key: os.environ/NVIDIA_API_KEY
 
-  # --- OpenRouter free models, via the existing OmniRoute/OpenRouter setup.
-  - model_name: openrouter-free
-    litellm_params:
-      model: openai/meta-llama/llama-3.3-70b-instruct:free
-      api_base: https://openrouter.ai/api/v1
-      api_key: os.environ/OPENROUTER_API_KEY
-
-  # --- Tiny local model (Ollama on the hub) — light/offline jobs only.
+  # ============================================================
+  # LOCAL — tiny model (Ollama on the hub), light/offline jobs only.
   #     Pull on the host at install:  ollama pull qwen2.5:3b
+  # ============================================================
   - model_name: local-tiny
     litellm_params:
       model: ollama/qwen2.5:3b
       api_base: http://ollama:11434
 
-# Fallback chain: if the free cloud tiers throttle or go down, the hub
-# degrades to the next provider instead of failing — local-tiny last.
+# Fallback chains: quality work degrades across frontier providers first,
+# then to the free tiers, then local — it never silently drops a frontier
+# job straight onto the tiny local model without passing the free tier.
 router_settings:
   fallbacks:
+    - claude-opus: ["claude-sonnet", "gpt-flagship", "gemini-pro", "ergo", "kimi-k3.1-pro", "local-tiny"]
+    - claude-sonnet: ["gpt-flagship", "gemini-pro", "ergo", "kimi-k3.1-pro", "local-tiny"]
+    - gpt-flagship: ["claude-sonnet", "gemini-pro", "ergo", "kimi-k3.1-pro", "local-tiny"]
+    - gemini-pro: ["claude-sonnet", "gpt-flagship", "ergo", "kimi-k3.1-pro", "local-tiny"]
+    - ergo: ["kimi-k3.1-pro", "claude-sonnet", "local-tiny"]
     - kimi-k3.1-pro: ["nemotron-3-ultra", "openrouter-free", "local-tiny"]
     - nemotron-3-ultra: ["openrouter-free", "local-tiny"]
+    - openrouter-auto: ["openrouter-free", "local-tiny"]
     - openrouter-free: ["local-tiny"]
   num_retries: 2
   timeout: 120

@@ -23,3 +23,7 @@
 12. **API Vault** — keys/credentials status (never values — presence and health only)
 
 **Status:** GitHub research sweep running (ranked stack + RAM budget → acer-ai-server-stack-research-2026-12-02.md). Nothing installed on EDGESERVER until Kevin approves the design.
+
+## Amendment — 2026-12-02 (~09:52 EST, Kevin)
+
+Model policy changed from the original concept above: **ALL models, including the free ones.** The gateway is not a free-tier-only design — frontier paid providers (Anthropic, OpenAI, Google, Amazon Ergo on Bedrock) and OpenRouter's full catalogue are first-class entries alongside the NVIDIA free tier and the tiny local model. Free endpoints are one lane, not the ceiling. `config/litellm_config.yaml` and the README carry the amended design.
