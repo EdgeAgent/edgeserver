@@ -13,6 +13,14 @@
 
 **Status: design and research complete; nothing is installed yet.** The full requirements are in [docs/requirements-2026-12-02.md](docs/requirements-2026-12-02.md); the GitHub research sweep that picked every component — stars, licences, maintenance, measured RAM, and the CPU trap that eliminates the obvious alternatives — is in [docs/stack-research-2026-12-02.md](docs/stack-research-2026-12-02.md). Installation starts on approval, in the [build order](#build-order) below.
 
+## Install — one command
+
+```bash
+git clone https://github.com/EdgeAgent/edgeserver.git && cd edgeserver && ./install.sh
+```
+
+`install.sh` checks for Docker (installing it via the official script if missing), adds a 2 GB swap file if the host has none, creates `.env` from the example and auto-generates the local service secrets, then brings the hub up phase by phase (phase 1 by default; `./install.sh --all` for everything). Provider API keys go in `.env` — a blank key disables only that provider. Safe to re-run; it never overwrites an existing `.env`.
+
 ## The machine
 
 | | |
