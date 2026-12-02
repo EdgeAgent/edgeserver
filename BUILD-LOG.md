@@ -24,3 +24,24 @@ Lineage: hypothesis → what was built → metric/result → keep/discard → ne
 - **Result:** local repo committed; design/research phase complete.
 - **Keep.** Next: Kevin creates the empty `edgeserver` repo on GitHub →
   push. Then install phase 1 on his approval.
+
+## 2026-12-02 — Big smoke test + 300 panel (Kevin's order)
+
+- **Hypothesis:** the merged build (hardening + ops layer + one-command
+  install) is start-to-finish sound as static configuration.
+- **Smoke test (static suite; no Docker on this machine, nothing on the
+  Acer yet):** 23 checks — 16 PASS, 7 FAIL. Full record:
+  ~/workspace/your_files/edgeserver-smoke-test-panel-2026-12-02.md.
+- **Fixed same day (commit b8cae1c):** OPENUNCENSORED_API_KEY now reaches
+  the litellm container; install.sh --phase N / --phase=N forms work as
+  documented (regression-tested, 7 cases); install closing message no
+  longer prints an unpublished gateway port.
+- **Open (structural, reported not patched):** gateway master key never
+  delivered to the gateway container (auth story incoherent across
+  litellm/open-webui/hermes); SearXNG mounts the example settings with
+  the placeholder secret unsubstituted; Caddyfile placeholder hostname
+  vs the installer's printed front-door URL; NATS runs without the
+  documented per-satellite auth.
+- **300 panel (investors, seed 42):** full build 6.7/6.4 · completeness
+  6.2/5.9 · correctness 6.6/6.2 · safety 6.3/6.0 · install 6.2/5.9.
+- **Keep** the build; the three structural fixes are the pre-install list.
