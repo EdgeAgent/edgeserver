@@ -32,7 +32,8 @@ for arg in "$@"; do
   case "$arg" in
     --all) PHASE="phase1 phase2 phase3 phase4" ;;
     --phase) ;; # value handled below
-    --phase=*) PHASE="${arg#--phase=}" ;;
+    --phase=*) v="${arg#--phase=}"; case "$v" in phase*) PHASE="$v" ;; *) PHASE="phase$v" ;; esac ;;
+    [1-4]) ;; # bare number belonging to "--phase N" — handled below
     phase[1-4]) PHASE="$arg" ;;
     *) echo "Unknown option: $arg (use --all or --phase N)"; exit 2 ;;
   esac
@@ -40,7 +41,7 @@ done
 # allow "--phase 2" form
 prev=""
 for arg in "$@"; do
-  if [ "$prev" = "--phase" ]; then PHASE="phase$arg"; fi
+  if [ "$prev" = "--phase" ]; then case "$arg" in phase*) PHASE="$arg" ;; *) PHASE="phase$arg" ;; esac; fi
   prev="$arg"
 done
 
@@ -119,7 +120,7 @@ echo
 echo "== EDGESERVER is up =="
 echo "Front door (Homepage):  http://${IP:-localhost}/"
 echo "Chat (Open WebUI):      via the front door"
-echo "Model gateway (LiteLLM): http://${IP:-localhost}:4000 (internal key in .env)"
+echo "Model gateway (LiteLLM): internal to the hub network — reached through the chat UI (master key in .env)"
 echo
 echo "Operations: ./scripts/backup.sh · ./scripts/restore.sh <tarball> · ./scripts/update.sh · ./scripts/verify.sh"
 echo "Next: add provider API keys to .env (blank = that provider is off),"
