@@ -117,6 +117,21 @@ model_list:
       api_key: os.environ/NVIDIA_API_KEY
 
   # ============================================================
+  # UNCENSORED LANE — OPTIONAL, Kevin-approved 2026-12-02.
+  # OpenUncensored's API serving Kimi K3.1 Pro Uncensored (the
+  # abliterated variant). Deliberately NOT in any fallback chain:
+  # nothing reaches this lane unless a job asks for it by name.
+  # Personal testing only — never client-facing work, never
+  # private data. (Ergo-Uncensored has no hosted endpoint yet;
+  # when OpenUncensored's API carries it, add it beside this one.)
+  # ============================================================
+  - model_name: kimi-uncensored
+    litellm_params:
+      model: openai/moonshotai/kimi-k3.1-pro-uncensored
+      api_base: https://api.openuncensored.ai/v1
+      api_key: os.environ/OPENUNCENSORED_API_KEY
+
+  # ============================================================
   # LOCAL — tiny model (Ollama on the hub), light/offline jobs only.
   #     Pull on the host at install:  ollama pull qwen2.5:3b
   # ============================================================
