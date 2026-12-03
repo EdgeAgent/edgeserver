@@ -51,7 +51,7 @@ if [ -f .env ]; then
 $(grep -oE '^[A-Z][A-Z0-9_]*=' .env.example | tr -d '=')
 EOF
   [ "$missing" -eq 0 ] && ok ".env carries every key named in .env.example"
-  for key in LITELLM_MASTER_KEY POSTGRES_PASSWORD N8N_BASIC_AUTH_PASSWORD SEARXNG_SECRET; do
+  for key in LITELLM_MASTER_KEY POSTGRES_PASSWORD N8N_BASIC_AUTH_PASSWORD SEARXNG_SECRET NATS_HUB_PASSWORD; do
     if grep -qE "^${key}=.+" .env; then
       ok "local secret ${key} is set (value not shown)"
     else
@@ -61,6 +61,25 @@ EOF
 else
   note ".env not present — expected off-host (checkout/build machine); key checks skipped"
 fi
+
+# Rendered host-local configs: when install.sh has rendered them, none
+# may still carry its template placeholder — that is the exact failure
+# the 2026-12-02 gap pass closed. Absent files are an off-host note,
+# same as .env above.
+for pair in "config/searxng-settings.yml REPLACE-AT-INSTALL" \
+            "config/Caddyfile.rendered __FRONT_DOOR_HOST__" \
+            "config/nats.conf.rendered __NATS_HUB_"; do
+  rfile="${pair%% *}"; token="${pair##* }"
+  if [ -f "$rfile" ]; then
+    if grep -qF "$token" "$rfile"; then
+      bad "$rfile still carries placeholder ${token} — re-run ./install.sh to re-render"
+    else
+      ok "$rfile rendered (no template placeholder)"
+    fi
+  else
+    note "$rfile not present — rendered by ./install.sh on the host; check skipped"
+  fi
+done
 
 echo "[live]"
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then

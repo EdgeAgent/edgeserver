@@ -32,7 +32,11 @@ pipeline execution events, and the edge service's watchdog alerts.
   **down after 5**; both states raise a Heartbeat-pane alert.
 - Each satellite authenticates with **its own NATS credential**, issued
   by the hub. The API Vault tracks each credential's presence and health
-  — never its value.
+  — never its value. The hub enforces this: the NATS server runs with
+  an authorization block (rendered at install from
+  `config/nats.conf.example` into the host-local
+  `config/nats.conf.rendered`) holding the hub credential plus one user
+  line per satellite, added to the template at issuance.
 
 ## Fallbacks noted in the research
 

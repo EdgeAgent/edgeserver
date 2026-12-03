@@ -7,6 +7,12 @@
 *secret*
 *credentials*
 
+# Host-local configs rendered by install.sh from the shipped templates
+# (real secrets / front-door host inside — never committed)
+config/Caddyfile.rendered
+config/nats.conf.rendered
+config/searxng-settings.yml
+
 # Runtime data volumes (host-local state)
 data/
 */data/

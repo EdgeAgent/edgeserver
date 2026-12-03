@@ -10,9 +10,13 @@
 #   2. Adds a 2 GB swap file if the host has none (spike insurance).
 #   3. Creates .env from .env.example and auto-generates the local
 #      service secrets (LiteLLM master key, Postgres password, n8n
-#      password, SearXNG secret). Provider API keys stay blank — a
-#      blank key disables only that provider; fill them in .env later
-#      and re-run this script (or `docker compose up -d`) to apply.
+#      password, SearXNG secret, NATS hub password). Provider API keys
+#      stay blank — a blank key disables only that provider; fill them
+#      in .env later and re-run this script (or `docker compose up -d`)
+#      to apply. Then renders the host-local service configs from
+#      their templates with the real values substituted (SearXNG
+#      settings, Caddyfile, NATS server config) — compose mounts the
+#      rendered files, never the templates, so no placeholder ships.
 #   4. Brings up the hub by phase (default: phase 1 — proxy, front
 #      door, model gateway, chat). Use --all for every phase, or
 #      --phase N for a single phase. The chosen profiles are recorded
@@ -82,7 +86,32 @@ fill_secret LITELLM_MASTER_KEY
 fill_secret POSTGRES_PASSWORD
 fill_secret N8N_BASIC_AUTH_PASSWORD
 fill_secret SEARXNG_SECRET
+fill_secret NATS_HUB_PASSWORD
 grep -qE '^N8N_BASIC_AUTH_USER=$' .env && sed -i 's|^N8N_BASIC_AUTH_USER=$|N8N_BASIC_AUTH_USER=edge|' .env || true
+grep -qE '^NATS_HUB_USER=$' .env && sed -i 's|^NATS_HUB_USER=$|NATS_HUB_USER=hub|' .env || true
+
+# --- 3b. Render host-local configs ------------------------------------
+# Compose mounts the rendered files (all git-ignored — they carry real
+# secrets/hostnames); the shipped templates keep placeholders only.
+# Same render pattern as the systemd unit in step 5. Refreshed on every
+# run from the current .env, so a changed value re-renders cleanly.
+env_val() { grep -E "^$1=" .env | head -n1 | cut -d= -f2-; }
+
+FRONT_DOOR_HOST="$(env_val FRONT_DOOR_HOST)"
+if [ -z "$FRONT_DOOR_HOST" ]; then
+  FRONT_DOOR_HOST="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  FRONT_DOOR_HOST="${FRONT_DOOR_HOST:-localhost}"
+fi
+sed "s|__FRONT_DOOR_HOST__|${FRONT_DOOR_HOST}|g" config/Caddyfile > config/Caddyfile.rendered
+echo "Rendered config/Caddyfile.rendered (front door: ${FRONT_DOOR_HOST})"
+
+sed "s|REPLACE-AT-INSTALL|$(env_val SEARXNG_SECRET)|g" config/searxng-settings.yml.example > config/searxng-settings.yml
+echo "Rendered config/searxng-settings.yml (generated secret substituted)"
+
+sed -e "s|__NATS_HUB_USER__|$(env_val NATS_HUB_USER)|g" \
+    -e "s|__NATS_HUB_PASSWORD__|$(env_val NATS_HUB_PASSWORD)|g" \
+    config/nats.conf.example > config/nats.conf.rendered
+echo "Rendered config/nats.conf.rendered (NATS authorization block, hub credential substituted)"
 
 # --- 4. Bring the hub up ----------------------------------------------
 # Record the active profiles in .env: plain `docker compose` commands
@@ -115,10 +144,9 @@ fi
 # --- 6. Verify + where things are --------------------------------------
 echo
 ./scripts/verify.sh || echo "(verify reported issues above — the stack is up; fix and re-run ./scripts/verify.sh)"
-IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo
 echo "== EDGESERVER is up =="
-echo "Front door (Homepage):  http://${IP:-localhost}/"
+echo "Front door (Homepage):  http://${FRONT_DOOR_HOST}/"
 echo "Chat (Open WebUI):      via the front door"
 echo "Model gateway (LiteLLM): internal to the hub network — reached through the chat UI (master key in .env)"
 echo

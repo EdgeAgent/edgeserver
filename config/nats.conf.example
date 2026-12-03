@@ -1,0 +1,28 @@
+# EDGESERVER NATS server config — TEMPLATE. install.sh renders this to
+# config/nats.conf.rendered (host-local, git-ignored) with the hub
+# credential from .env substituted, and compose mounts the rendered
+# file — never this template. Re-run ./install.sh after changing the
+# credential or adding a satellite user, then restart the nats service.
+#
+# Auth model (satellite/README.md): the hub services (edge, hermes)
+# connect with the hub credential below; every satellite gets its OWN
+# user line in the authorization block when the hub issues its
+# credential — one line per satellite, appended here in the template,
+# never shared between devices. The API Vault tracks each credential's
+# presence/health, never its value.
+
+server_name: edgeserver-hub
+listen: 0.0.0.0:4222          # container-internal; satellites reach the hub over LAN/Tailscale
+monitor_port: 8222            # /healthz for the container healthcheck — hub network only
+
+jetstream {
+  store_dir: "/data/jetstream"   # the nats-data volume compose mounts at /data
+}
+
+authorization {
+  users = [
+    { user: "__NATS_HUB_USER__", password: "__NATS_HUB_PASSWORD__" }
+    # Per-satellite credentials are issued one line each, e.g.:
+    # { user: "sat-nitro", password: "<generated at issuance>" }
+  ]
+}

@@ -1,7 +1,8 @@
-# SearXNG settings — EXAMPLE. At install, copy to the host's SearXNG config,
-# replace the secret with a generated value (openssl rand -hex 32), and keep
-# the real file out of git. JSON output is enabled because Open WebUI and
-# n8n consume search results programmatically.
+# SearXNG settings — TEMPLATE. install.sh renders this to
+# config/searxng-settings.yml (host-local, git-ignored) with the generated
+# SEARXNG_SECRET from .env substituted for REPLACE-AT-INSTALL, and compose
+# mounts the rendered file — never this template. JSON output is enabled
+# because Open WebUI and n8n consume search results programmatically.
 
 general:
   instance_name: "EDGESERVER Search"

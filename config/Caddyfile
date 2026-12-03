@@ -1,10 +1,15 @@
-# EDGESERVER Caddyfile — the only door into the hub.
+# EDGESERVER Caddyfile — TEMPLATE. install.sh renders this to
+# config/Caddyfile.rendered (host-local, git-ignored) with the real
+# front-door host substituted for __FRONT_DOOR_HOST__, and compose
+# mounts the rendered file — never this template.
 #
 # Reachable on the home LAN and over Tailscale ONLY. Nothing here is
-# published to the public internet. Hostnames below use the Tailscale
-# MagicDNS name as the example; adjust at install to the real tailnet name.
+# published to the public internet. The front-door host is the host's
+# LAN address by default (the URL install.sh prints when it finishes);
+# set FRONT_DOOR_HOST in .env (e.g. the Tailscale MagicDNS name) before
+# installing to render that instead.
 
-edgeserver.tailnet.example {
+__FRONT_DOOR_HOST__ {
 	# Mission control: the static 12-pane dashboard (edge/ phase 3+)
 	handle /dashboard* {
 		root * /srv/dashboard

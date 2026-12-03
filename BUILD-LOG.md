@@ -78,3 +78,31 @@ Lineage: hypothesis → what was built → metric/result → keep/discard → ne
   (smoke table + panel scores + fixes + the not-live-tested boundary).
 - **Keep.** Next: merge `hardening` → main and push (parent's call), then
   the Acer install session, where the live half of this test runs.
+
+## 2026-12-02 — Four structural gaps closed (Kevin's order, post 300-panel re-run)
+
+- **Hypothesis:** the panel's flat safety/correctness scores were four
+  documented controls missing from the config, not design flaws — one
+  auth/render pass in install.sh + compose closes all four.
+- **Built:** (1) `LITELLM_MASTER_KEY` now passes into the litellm
+  container from .env, and open-webui/hermes present it as their gateway
+  key in place of the "hub-internal" placeholder. (2) install.sh renders
+  `config/searxng-settings.yml` from the example with the generated
+  SEARXNG_SECRET substituted; compose mounts the rendered file, never
+  the template. (3) install.sh renders `config/Caddyfile.rendered` with
+  the front-door host (FRONT_DOOR_HOST from .env, default the LAN
+  address its closing message prints); compose mounts the rendered file.
+  (4) NATS runs from a rendered server config
+  (`config/nats.conf.example` → host-local `config/nats.conf.rendered`)
+  carrying JetStream, the monitor port, and an authorization block: the
+  hub credential (generated into .env at install) plus one user line per
+  satellite at issuance; edge/hermes NATS_URLs carry the hub credential.
+  verify.sh now also fails if a rendered config still carries its
+  template placeholder, and checks NATS_HUB_PASSWORD is set. Rendered
+  files are git-ignored.
+- **Result:** verify.sh PASS (static half; live half still awaits the
+  Acer — nothing booted, same boundary as the panel). Dry render with
+  dummy values proved the rendered path carries no placeholder and the
+  substitutions land. Static only — the live proof is the Acer install.
+- **Keep.** Next: Acer install session (live half), then a panel re-run
+  against a stack that has actually run.
