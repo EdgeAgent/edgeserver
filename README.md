@@ -13,6 +13,26 @@
 
 **Status: design and research complete; nothing is installed yet.** The full requirements are in [docs/requirements-2026-12-02.md](docs/requirements-2026-12-02.md); the GitHub research sweep that picked every component — stars, licences, maintenance, measured RAM, and the CPU trap that eliminates the obvious alternatives — is in [docs/stack-research-2026-12-02.md](docs/stack-research-2026-12-02.md). Installation starts on approval, in the [build order](#build-order) below.
 
+## Install — Windows, one click
+
+Download **EdgeServer-Setup.exe**, drop it in the folder where EDGESERVER should live, and double-click it. No git clone, no bash: the installer opens a pane-style setup window — install steps with live status on the left, streaming command output on the right — and does the whole job:
+
+1. Installs **Git**, **Docker Desktop** and **Tailscale** via `winget`, skipping anything already installed.
+2. Clones this repo into a folder next to the exe.
+3. Creates `.env`, auto-generates the local service secrets, and renders the host-local configs — the same steps `install.sh` runs on Linux, in the same order.
+4. Starts Docker Desktop if the engine is not answering, waits for it, then brings the hub up (phase 1 by default; run `EdgeServer-Setup.exe --all` from a terminal for every phase, `--phase N` for a single phase).
+5. Optionally — only if you answer Yes at its prompt, default No — enables the Windows OpenSSH Server so the machine can be reached over Tailscale later.
+
+Safe to re-run: it never overwrites an existing `.env` and never regenerates existing secrets. If Docker Desktop asks for a reboot mid-install, reboot and run the exe again — it picks up where it left off. The installer source lives in [`installer/`](installer/) (Go, pure standard library).
+
+Prefer the manual route? The same three installs as PowerShell one-liners, then the Linux-style flow below inside WSL or Git Bash:
+
+```powershell
+winget install --id Git.Git --silent --accept-package-agreements --accept-source-agreements
+winget install --id Docker.DockerDesktop --silent --accept-package-agreements --accept-source-agreements
+winget install --id Tailscale.Tailscale --silent --accept-package-agreements --accept-source-agreements
+```
+
 ## Install — one command
 
 ```bash
@@ -109,6 +129,13 @@ Nothing already running gets replaced: n8n and Hermes Agent are already Edge Age
 | Host telemetry | **Glances** (API mode) | Host CPU/RAM/disk for the System pane |
 | Mission control | **`edge` service + CLI + pane dashboard** | The one bespoke piece — see [the 12 sections](#the-12-sections--nothing-forgotten) |
 | Security testing (toolkit) | **Open Suite** | Burp-style intercepting proxy + OWASP ZAP scanner for authorized web-app testing; a desktop AppImage in [`tools/`](tools/open-suite/), not a container service (added 2026-12-02 at Kevin's direction) |
+| AI security scanning (toolkit) | **AI-Infra-Guard (A.I.G)** | Tencent Zhuque Lab's AI red-teaming platform — scans the hub's own AI services (Ollama, n8n), MCP servers, and agent skills for known vulns and tool poisoning; an on-demand Docker toolkit in [`tools/`](tools/ai-infra-guard/), not an always-on service (added 2026-12-02 at Kevin's direction) |
+| Local AI studio (toolkit, satellite) | **Locally Uncensored** | One-click local AI studio (chat, coding agent, image, video) over Ollama/LM Studio/ComfyUI/vLLM backends; in [`tools/`](tools/locally-uncensored/) — **Nitro satellite only, never on the GPU-less hub** (added 2026-12-02 at Kevin's direction) |
+| Learned-API reads (toolkit) | **API Anything** | Watches a site's own request once, then replays it as plain HTTP/JSON — cheap repeat reads (public records, listings, scans); reads only, in [`tools/`](tools/api-anything/) (added 2026-12-02 at Kevin's direction) |
+| Phone control (toolkit, alpha) | **PhoneUse** | Drives an unmodified iPhone from Linux (AirPlay screen-in, Bluetooth HID taps, OCR); in [`tools/`](tools/phoneuse/) — alpha, dedicated/spare device only (added 2026-12-02 at Kevin's direction) |
+| Phone control (toolkit) | **Phone Harness** | Agent control of a real phone (Android via adb, cloud phones; iPhone path needs a Mac — none here); in [`tools/`](tools/phone-harness/) — dedicated device only (added 2026-12-02 at Kevin's direction) |
+| Lead scraping (toolkit) | **Google Maps Leads Scraper** | Local Maps lead extraction (30+ fields, CSV + local MCP) for the website-client, receptionist and SquaresUp lanes; in [`tools/`](tools/google-maps-leads-scraper/) — human pace only (added 2026-12-02 at Kevin's direction) |
+| Workflow templates (toolkit) | **n8n Workflows Library** | Zie619/n8n-workflows — 4,343 importable n8n workflow JSONs (365 integrations, 15 categories, MIT) as the template shelf for the hub's n8n: client builds, Jarvis workflow building, reference; in [`tools/`](tools/n8n-workflows/) — read node-by-node before any import runs (added 2026-12-06 at Kevin's direction) |
 
 Why not a one-command bundle (ODS and friends)? They are GPU-first: their reason to exist is local inference, which is dead weight on this CPU. This stack composes the same blueprint from the mature upstream projects, in cloud-API mode, sized down. Full candidate-by-candidate comparison: [docs/stack-research-2026-12-02.md](docs/stack-research-2026-12-02.md).
 

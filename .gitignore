@@ -33,3 +33,11 @@ dist/
 *.swp
 .idea/
 .vscode/
+
+# Windows installer build output — the .exe ships out-of-band, never in git
+installer/*.exe
+EdgeServer-Setup.exe
+
+# Toolkit upstream clones — install.sh clones into tools/<name>/src,
+# never vendored into this repo
+tools/*/src/
