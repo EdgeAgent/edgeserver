@@ -160,6 +160,19 @@ model_list:
       model: ollama/qwen4-35b-a3b
       api_base: http://ollama:11434
 
+  # qwen4-omni   — the same model reached THROUGH OmniRoute (the hub's
+  #                own router service, below). OmniRoute holds the
+  #                provider keys in its own encrypted store and rotates
+  #                free tiers across 400+ providers, Qwen lanes among
+  #                them — so this route needs NO DashScope key at all.
+  #                The model slug follows the Qwen route Kevin's
+  #                OmniRoute deployment carries; confirm at install.
+  - model_name: qwen4-omni
+    litellm_params:
+      model: openai/qwen4-35b-a3b
+      api_base: http://omniroute:8080/v1
+      api_key: os.environ/OMNIROUTE_API_KEY
+
   # ============================================================
   # LOCAL — tiny model (Ollama on the hub), light/offline jobs only.
   #     Pull on the host at install:  ollama pull qwen2.5:3b
@@ -184,7 +197,8 @@ router_settings:
     - omniroute-auto: ["openrouter-auto", "openrouter-free", "local-tiny"]
     - openrouter-auto: ["omniroute-auto", "openrouter-free", "local-tiny"]
     - openrouter-free: ["local-tiny"]
-    - qwen4: ["qwen4-local", "openrouter-free", "local-tiny"]
+    - qwen4: ["qwen4-omni", "qwen4-local", "openrouter-free", "local-tiny"]
+    - qwen4-omni: ["qwen4", "openrouter-free", "local-tiny"]
     - qwen4-local: ["qwen4", "local-tiny"]
   num_retries: 2
   timeout: 120

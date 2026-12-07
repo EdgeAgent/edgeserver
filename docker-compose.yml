@@ -116,10 +116,12 @@ services:
   # the providers it manages — the same role it already plays upstream
   # for the Hermes/OpenRouter stack. LiteLLM stays the hub's single
   # front door; OmniRoute is one of the upstreams behind it.
-  # IMAGE: placeholder — point this at the OmniRoute deployment/image
-  # Kevin already runs at install time; do not substitute a lookalike.
+  # IMAGE: defaults to the project's official Docker Hub image
+  # (cheaperinference/omniroute, from github.com/cheaper-inference/
+  # OmniRoute) so the one-install works out of the box; set
+  # OMNIROUTE_IMAGE in .env to point at Kevin's own deployment instead.
   omniroute:
-    image: ${OMNIROUTE_IMAGE:-omniroute:local}
+    image: ${OMNIROUTE_IMAGE:-cheaperinference/omniroute:latest}
     container_name: edgeserver-omniroute
     profiles: ["phase1", "phase2", "phase3", "phase4"]
     restart: unless-stopped
