@@ -132,6 +132,35 @@ model_list:
       api_key: os.environ/OPENUNCENSORED_API_KEY
 
   # ============================================================
+  # QWEN — Qwen4-35B-A3B (Alibaba, Apache 2.0, released 2026-12-03;
+  # added 2026-12-07 at Kevin's direction: "Qwen goes IN the server").
+  # MoE: ~35B total params, ~3B active per token.
+  #
+  # qwen4        — Qwen Cloud (DashScope, OpenAI-compatible endpoint).
+  #                This is the live route on the Acer: the UD-Q4_K_M
+  #                GGUF weighs ~20 GB and the Acer has 8 GB RAM, so
+  #                the weights cannot run on the hub itself. Key via
+  #                DASHSCOPE_API_KEY in the host .env (Secure Vault).
+  #                Cloud model id follows Alibaba's DashScope listing;
+  #                confirm at key-setup time if the listing differs.
+  # qwen4-local  — the same weights served by Ollama from the GGUF
+  #                asset (~/workspace/models/qwen4-35b-a3b on Pip's
+  #                box). DORMANT on the Acer (8 GB RAM); goes live
+  #                unchanged on any host with ~24 GB+ RAM: import the
+  #                GGUF into Ollama there and this entry serves it.
+  # ============================================================
+  - model_name: qwen4
+    litellm_params:
+      model: openai/qwen4-35b-a3b
+      api_base: https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+      api_key: os.environ/DASHSCOPE_API_KEY
+
+  - model_name: qwen4-local
+    litellm_params:
+      model: ollama/qwen4-35b-a3b
+      api_base: http://ollama:11434
+
+  # ============================================================
   # LOCAL — tiny model (Ollama on the hub), light/offline jobs only.
   #     Pull on the host at install:  ollama pull qwen2.5:3b
   # ============================================================
@@ -155,6 +184,8 @@ router_settings:
     - omniroute-auto: ["openrouter-auto", "openrouter-free", "local-tiny"]
     - openrouter-auto: ["omniroute-auto", "openrouter-free", "local-tiny"]
     - openrouter-free: ["local-tiny"]
+    - qwen4: ["qwen4-local", "openrouter-free", "local-tiny"]
+    - qwen4-local: ["qwen4", "local-tiny"]
   num_retries: 2
   timeout: 120
 
